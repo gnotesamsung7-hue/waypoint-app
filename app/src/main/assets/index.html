@@ -69,6 +69,11 @@ select:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px 16px;margin-bottom:14px}
 .card input[type=text],.card select{background:var(--bg)}
 .hint{color:var(--muted);font-size:15px;margin:10px 0 0}
+.recent{margin:-4px 0 16px}
+.recent>span{display:block;font-size:14px;color:var(--muted);margin-bottom:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:15px;max-width:100%;overflow-wrap:anywhere;text-align:left}
+.chip:active{background:var(--card2)}
 h2{font-size:18px;font-weight:600;margin:0 0 8px}
 .title{font-size:28px;font-weight:600;text-align:center;margin:0 0 14px;overflow-wrap:anywhere}
 .checklist,.thoughts{list-style:none;margin:0 0 10px;padding:0}
@@ -136,6 +141,7 @@ h2{font-size:18px;font-weight:600;margin:0 0 8px}
       <input type="text" id="dest" placeholder="Pharmacy" autocomplete="off" enterkeyhint="next"></label>
     <label class="field"><span>Why? <em>(so future-you remembers)</em></span>
       <input type="text" id="reason" placeholder="Pick up prescription" autocomplete="off" enterkeyhint="done"></label>
+    <div class="recent" id="recent" hidden><span>Recent places (tap to fill in)</span><div class="chips" id="recent-list"></div></div>
 
     <div class="card">
       <h2>Before you drive</h2>
@@ -255,7 +261,8 @@ h2{font-size:18px;font-weight:600;margin:0 0 8px}
     engine: store.get('engine', ''),
     voice: store.get('voice', ''),
     rate: store.get('rate', 1),
-    trip: store.get('trip', null)
+    trip: store.get('trip', null),
+    recent: (store.get('recent', []) || []).filter(function (r) { return r && r.dest; }).slice(0, 4)
   };
 
   var el = {
@@ -269,7 +276,8 @@ h2{font-size:18px;font-weight:600;margin:0 0 8px}
     dNextLabel: $('#d-next-label'), dCount: $('#d-count'),
     park: $('#park'), mute: $('#mute'), arrived: $('#arrived'),
     aTitle: $('#a-title'), parkNote: $('#park-note'), thoughts: $('#thoughts'), copy: $('#copy'),
-    done: $('#done'), backDrive: $('#back-drive')
+    done: $('#done'), backDrive: $('#back-drive'),
+    recent: $('#recent'), recentList: $('#recent-list')
   };
 
   /* ---------- helpers ---------- */
@@ -641,6 +649,7 @@ h2{font-size:18px;font-weight:600;margin:0 0 8px}
     }
     state.last = { dest: dest, reason: reason };
     store.set('last', state.last);
+    addRecent(dest, reason);
     var now = Date.now();
     state.trip = {
       phase: 'drive', dest: dest, reason: reason, startedAt: now, interval: state.interval,
@@ -654,6 +663,31 @@ h2{font-size:18px;font-weight:600;margin:0 0 8px}
       (state.interval ? "I'll check in every " + state.interval + ' minutes.' : "Check-ins are off, but I'm right here.") +
       ' Eyes on the road.');
   });
+
+  /* ---------- recent places ---------- */
+  function recentKey(r) { return (r.dest + '|' + (r.reason || '')).toLowerCase(); }
+  function addRecent(dest, reason) {
+    var entry = { dest: dest, reason: reason || '' };
+    state.recent = [entry].concat(state.recent.filter(function (r) { return recentKey(r) !== recentKey(entry); })).slice(0, 4);
+    store.set('recent', state.recent);
+    renderRecent();
+  }
+  function renderRecent() {
+    el.recent.hidden = !state.recent.length;
+    el.recentList.textContent = '';
+    state.recent.forEach(function (r) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chip';
+      b.textContent = r.reason ? r.dest + ' · ' + r.reason : r.dest;
+      b.addEventListener('click', function () {
+        el.dest.value = r.dest;
+        el.reason.value = r.reason || '';
+        say('Set to ' + clean(r.dest) + '. Tap Let\'s go when you\'re ready.', { speak: false });
+      });
+      el.recentList.appendChild(b);
+    });
+  }
 
   /* ---------- driving ---------- */
   var tickTimer = null;
@@ -893,6 +927,7 @@ h2{font-size:18px;font-weight:600;margin:0 0 8px}
   renderChecklist('pre');
   el.dest.value = state.last.dest || '';
   el.reason.value = state.last.reason || '';
+  renderRecent();
   scheduleBlink();
 
   var trip = state.trip;
